@@ -357,10 +357,9 @@ fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>, remain
         line_numbers.push(line_number);
     }
     
-    // Process lines for matches
+    // Find all matches first
+    let mut matches = Vec::new();
     for (i, line) in lines.iter().enumerate() {
-        let current_line_number = line_numbers[i];
-        
         // Skip long lines if configured
         if let Some(skip_len) = config.skip_long_lines {
             if unicode_utils::display_width(&line) > skip_len {
@@ -382,114 +381,136 @@ fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>, remain
         let is_match = if config.invert_match { !is_match } else { is_match };
         
         if is_match {
+            matches.push(i);
             match_count += 1;
-            output_count += 1;
-            
-            let formatted_path = if config.no_file_color {
-                path_utils::format_path(path, &Config { no_color: true, ..config.base_config.clone() })
-            } else {
-                path_utils::format_path(path, &config.base_config)
-            };
-            
-            // Print context before the match
-            if config.context_lines > 0 {
-                let start_context = if i >= config.context_lines { i - config.context_lines } else { 0 };
-                for j in start_context..i {
-                    let context_line = &lines[j];
-                    let context_line_number = line_numbers[j];
-                    let display_context = if let Some(max_cols) = config.max_columns {
-                        unicode_utils::truncate_to_width(context_line, max_cols)
-                    } else {
-                        context_line.clone()
-                    };
-                    
-                    let colored_context = if config.base_config.no_color {
-                        display_context
-                    } else {
-                        let gray_color = if config.base_config.dark_theme {
-                            Color::RGB(200, 200, 200) // Light gray for dark theme
-                        } else {
-                            Color::RGB(100, 100, 100) // Dark gray for light theme
-                        };
-                        gray_color.paint(display_context).to_string()
-                    };
-                    
-                    if config.show_line_numbers {
-                        println!("{}:{}- {}", formatted_path, context_line_number, colored_context);
-                    } else {
-                        println!("{}- {}", formatted_path, colored_context);
-                    }
-                }
-            }
-            
-            // Print the matching line
-            let highlighted_line = if config.base_config.no_color {
-                line.clone()
-            } else {
-                highlight_matches(&line, &config.pattern, regex, config.ignore_case)
-            };
-            
-            let display_line = if let Some(max_cols) = config.max_columns {
-                unicode_utils::truncate_to_width(&highlighted_line, max_cols)
-            } else {
-                highlighted_line
-            };
-            
-            if config.context_lines > 0 {
-                if config.show_line_numbers {
-                    println!("{}:{}: {}", formatted_path, current_line_number, display_line);
-                } else {
-                    println!("{}: {}", formatted_path, display_line);
-                }
-            } else {
-                if config.show_line_numbers {
-                    println!("{}:{} {}", formatted_path, current_line_number, display_line);
-                } else {
-                    println!("{}: {}", formatted_path, display_line);
-                }
-            }
-            
-            // Print context after the match
-            if config.context_lines > 0 {
-                let end_context = std::cmp::min(i + config.context_lines + 1, lines.len());
-                for j in (i + 1)..end_context {
-                    let context_line = &lines[j];
-                    let context_line_number = line_numbers[j];
-                    let display_context = if let Some(max_cols) = config.max_columns {
-                        unicode_utils::truncate_to_width(context_line, max_cols)
-                    } else {
-                        context_line.clone()
-                    };
-                    
-                    let colored_context = if config.base_config.no_color {
-                        display_context
-                    } else {
-                        let gray_color = if config.base_config.dark_theme {
-                            Color::RGB(200, 200, 200) // Light gray for dark theme
-                        } else {
-                            Color::RGB(100, 100, 100) // Dark gray for light theme
-                        };
-                        gray_color.paint(display_context).to_string()
-                    };
-                    
-                    if config.show_line_numbers {
-                        println!("{}:{}- {}", formatted_path, context_line_number, colored_context);
-                    } else {
-                        println!("{}- {}", formatted_path, colored_context);
-                    }
-                }
-            }
             
             if let Some(max) = config.max_count {
                 if match_count >= max {
                     break;
                 }
             }
-            
+        }
+    }
+    
+    if matches.is_empty() {
+        return Ok(0);
+    }
+    
+    let formatted_path = if config.no_file_color {
+        path_utils::format_path(path, &Config { no_color: true, ..config.base_config.clone() })
+    } else {
+        path_utils::format_path(path, &config.base_config)
+    };
+    
+    if config.context_lines > 0 {
+        // Process matches with context merging
+        let mut ranges = Vec::new();
+        
+        for &match_idx in &matches {
+            let start = if match_idx >= config.context_lines { match_idx - config.context_lines } else { 0 };
+            let end = std::cmp::min(match_idx + config.context_lines + 1, lines.len());
+            ranges.push((start, end, match_idx));
+        }
+        
+        // Merge overlapping ranges
+        let mut merged_ranges: Vec<(usize, usize, Vec<usize>)> = Vec::new();
+        for (start, end, match_idx) in ranges {
+            if let Some(last) = merged_ranges.last_mut() {
+                if start <= last.1 {
+                    // Overlapping or adjacent ranges, merge them
+                    last.1 = std::cmp::max(last.1, end);
+                    last.2.push(match_idx);
+                } else {
+                    // Non-overlapping range, add new one
+                    merged_ranges.push((start, end, vec![match_idx]));
+                }
+            } else {
+                // First range
+                merged_ranges.push((start, end, vec![match_idx]));
+            }
+        }
+        
+        // Output merged ranges
+        for (start, end, match_indices) in merged_ranges {
+            for i in start..end {
+                if let Some(limit) = remaining_limit {
+                    if output_count >= limit {
+                        return Ok(output_count);
+                    }
+                }
+                
+                let line = &lines[i];
+                let line_num = line_numbers[i];
+                let is_match = match_indices.contains(&i);
+                
+                let display_line = if let Some(max_cols) = config.max_columns {
+                    unicode_utils::truncate_to_width(line, max_cols)
+                } else {
+                    line.to_string()
+                };
+                
+                if is_match {
+                    output_count += 1;
+                    let highlighted_line = if config.base_config.no_color {
+                        display_line
+                    } else {
+                        highlight_matches(&display_line, &config.pattern, regex, config.ignore_case)
+                    };
+                    
+                    if config.show_line_numbers {
+                        println!("{}:{}: {}", formatted_path, line_num, highlighted_line);
+                    } else {
+                        println!("{}: {}", formatted_path, highlighted_line);
+                    }
+                } else {
+                    let colored_context = if config.base_config.no_color {
+                        display_line
+                    } else {
+                        let gray_color = if config.base_config.dark_theme {
+                            Color::RGB(200, 200, 200) // Light gray for dark theme
+                        } else {
+                            Color::RGB(100, 100, 100) // Dark gray for light theme
+                        };
+                        gray_color.paint(&display_line).to_string()
+                    };
+                    
+                    if config.show_line_numbers {
+                        println!("{}:{}- {}", formatted_path, line_num, colored_context);
+                    } else {
+                        println!("{}- {}", formatted_path, colored_context);
+                    }
+                }
+            }
+        }
+    } else {
+        // No context mode
+        for &match_idx in &matches {
             if let Some(limit) = remaining_limit {
                 if output_count >= limit {
                     break;
                 }
+            }
+            
+            output_count += 1;
+            let line = &lines[match_idx];
+            let line_num = line_numbers[match_idx];
+            
+            let display_line = if let Some(max_cols) = config.max_columns {
+                unicode_utils::truncate_to_width(line, max_cols)
+            } else {
+                line.to_string()
+            };
+            
+            let highlighted_line = if config.base_config.no_color {
+                display_line
+            } else {
+                highlight_matches(&display_line, &config.pattern, regex, config.ignore_case)
+            };
+            
+            if config.show_line_numbers {
+                println!("{}:{} {}", formatted_path, line_num, highlighted_line);
+            } else {
+                println!("{}: {}", formatted_path, highlighted_line);
             }
         }
     }
