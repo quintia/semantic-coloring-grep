@@ -1,0 +1,106 @@
+use clap::{Arg, Command};
+use std::path::PathBuf;
+use std::process;
+
+use cgr::{Config, Result, pattern_matcher, path_utils};
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("Error: {}", e);
+        process::exit(1);
+    }
+}
+
+fn run() -> Result<()> {
+    let matches = Command::new("cfind")
+        .version("0.1.0")
+        .about("セマンティックカラー機能付きfindコマンド")
+        .arg(
+            Arg::new("files")
+                .help("File patterns to search for")
+                .num_args(1..)
+                .required(true)
+                .value_name("files"),
+        )
+        .arg(
+            Arg::new("max-depth")
+                .short('d')
+                .long("max-depth")
+                .help("Maximum directory depth")
+                .value_name("NUM")
+                .value_parser(clap::value_parser!(usize)),
+        )
+        .arg(
+            Arg::new("base-dir")
+                .long("base-dir")
+                .help("Base directory for relative paths (default: current directory)")
+                .value_name("DIR")
+                .value_parser(clap::value_parser!(PathBuf)),
+        )
+        .arg(
+            Arg::new("absolute-paths")
+                .long("absolute-paths")
+                .help("Always show absolute paths")
+                .action(clap::ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new("dark-theme")
+                .long("dark-theme")
+                .help("Use dark theme colors for file paths")
+                .action(clap::ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new("no-color")
+                .long("no-color")
+                .help("Disable colored output")
+                .action(clap::ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new("no-ignore")
+                .long("no-ignore")
+                .help("Don't respect .gitignore and other ignore files")
+                .action(clap::ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new("sort-files")
+                .long("sort-files")
+                .help("Sort files within each directory for deterministic output")
+                .action(clap::ArgAction::SetTrue),
+        )
+        .get_matches();
+
+    let file_patterns: Vec<String> = matches
+        .get_many::<String>("files")
+        .unwrap()
+        .map(|s| s.clone())
+        .collect();
+
+    let mut config = Config::default();
+    
+    if let Some(max_depth) = matches.get_one::<usize>("max-depth") {
+        config.max_depth = Some(*max_depth);
+    }
+    
+    if let Some(base_dir) = matches.get_one::<PathBuf>("base-dir") {
+        config.base_dir = base_dir.clone();
+    }
+    
+    config.absolute_paths = matches.get_flag("absolute-paths");
+    config.dark_theme = matches.get_flag("dark-theme");
+    config.no_color = matches.get_flag("no-color");
+    config.no_ignore = matches.get_flag("no-ignore");
+    config.sort_files = matches.get_flag("sort-files");
+
+    let patterns: Vec<_> = file_patterns
+        .iter()
+        .map(|pattern| pattern_matcher::classify_pattern(pattern, &config.base_dir))
+        .collect();
+
+    let paths = pattern_matcher::build_walk_iterator(&patterns, &config)?;
+
+    for path in paths {
+        println!("{}", path_utils::format_path(&path, &config));
+    }
+
+    Ok(())
+}
