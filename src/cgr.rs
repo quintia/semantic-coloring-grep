@@ -403,10 +403,21 @@ fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>, remain
                         context_line.clone()
                     };
                     
-                    if config.show_line_numbers {
-                        println!("{}:{}-{}", formatted_path, context_line_number, display_context);
+                    let colored_context = if config.base_config.no_color {
+                        display_context
                     } else {
-                        println!("{}-{}", formatted_path, display_context);
+                        let gray_color = if config.base_config.dark_theme {
+                            Color::RGB(200, 200, 200) // Light gray for dark theme
+                        } else {
+                            Color::RGB(100, 100, 100) // Dark gray for light theme
+                        };
+                        gray_color.paint(display_context).to_string()
+                    };
+                    
+                    if config.show_line_numbers {
+                        println!("{}:{}- {}", formatted_path, context_line_number, colored_context);
+                    } else {
+                        println!("{}- {}", formatted_path, colored_context);
                     }
                 }
             }
@@ -426,15 +437,15 @@ fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>, remain
             
             if config.context_lines > 0 {
                 if config.show_line_numbers {
-                    println!("{}:{}:{}", formatted_path, current_line_number, display_line);
+                    println!("{}:{}: {}", formatted_path, current_line_number, display_line);
                 } else {
-                    println!("{}:{}", formatted_path, display_line);
+                    println!("{}: {}", formatted_path, display_line);
                 }
             } else {
                 if config.show_line_numbers {
-                    println!("{}:{}{}", formatted_path, current_line_number, display_line);
+                    println!("{}:{} {}", formatted_path, current_line_number, display_line);
                 } else {
-                    println!("{}:{}", formatted_path, display_line);
+                    println!("{}: {}", formatted_path, display_line);
                 }
             }
             
@@ -450,10 +461,21 @@ fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>, remain
                         context_line.clone()
                     };
                     
-                    if config.show_line_numbers {
-                        println!("{}:{}-{}", formatted_path, context_line_number, display_context);
+                    let colored_context = if config.base_config.no_color {
+                        display_context
                     } else {
-                        println!("{}-{}", formatted_path, display_context);
+                        let gray_color = if config.base_config.dark_theme {
+                            Color::RGB(200, 200, 200) // Light gray for dark theme
+                        } else {
+                            Color::RGB(100, 100, 100) // Dark gray for light theme
+                        };
+                        gray_color.paint(display_context).to_string()
+                    };
+                    
+                    if config.show_line_numbers {
+                        println!("{}:{}- {}", formatted_path, context_line_number, colored_context);
+                    } else {
+                        println!("{}- {}", formatted_path, colored_context);
                     }
                 }
             }
