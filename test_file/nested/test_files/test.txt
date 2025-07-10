@@ -1,0 +1,6 @@
+Hello world
+This is a test file
+Rust programming language
+grep tool implementation
+Another line for testing
+END OF FILE

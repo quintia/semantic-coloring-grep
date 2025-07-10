@@ -1,0 +1,28 @@
+This is a deeply nested file.
+It contains test patterns for searching.
+
+Some regex patterns:
+- ^beginning of line
+- end of line$
+- dot.separated.words
+- brackets[abc]here
+- plus+signs+everywhere
+- star*patterns*here
+
+Some literal text:
+- simple words
+- filename.txt
+- version 1.2.3
+- normal sentences without special meaning
+
+Context testing:
+Before line
+TARGET LINE WITH MATCH
+After line
+
+More context:
+Line 1
+Line 2
+ANOTHER TARGET
+Line 4
+Line 5

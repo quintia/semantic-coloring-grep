@@ -1,0 +1,2 @@
+short line
+This is a very long line that should be skipped when using the skip-long-lines option because it exceeds the specified character limit

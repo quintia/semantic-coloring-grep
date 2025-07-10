@@ -1,0 +1,18 @@
+Line 1: This is the first line
+Line 2: This contains TEST pattern
+Line 3: Another line here
+Line 4: More TEST content here
+Line 5: Final line
+
+Block 1:
+Some content before
+MATCH_PATTERN appears here
+Some content after
+
+Block 2:
+Different content
+MATCH_PATTERN shows up again
+More different content
+
+Case sensitivity test:
+TEST test Test tEsT
