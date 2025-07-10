@@ -331,25 +331,35 @@ fn search_files(paths: impl Iterator<Item = PathBuf>, config: &CgrConfig) -> Res
             }
         }
         
-        let file_output_count = search_file(&path, config, &regex)?;
+        let remaining_limit = config.output_limit.map(|limit| limit - total_output_count);
+        let file_output_count = search_file(&path, config, &regex, remaining_limit)?;
         total_output_count += file_output_count;
     }
     
     Ok(())
 }
 
-fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>) -> Result<usize> {
+fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>, remaining_limit: Option<usize>) -> Result<usize> {
     let file = File::open(path)?;
     let reader = BufReader::new(file);
     
     let mut line_number = 0;
     let mut match_count = 0;
     let mut output_count = 0;
-    let mut context_buffer: Vec<String> = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
+    let mut line_numbers: Vec<usize> = Vec::new();
     
+    // Read all lines first for context processing
     for line_result in reader.lines() {
         let line = line_result?;
         line_number += 1;
+        lines.push(line);
+        line_numbers.push(line_number);
+    }
+    
+    // Process lines for matches
+    for (i, line) in lines.iter().enumerate() {
+        let current_line_number = line_numbers[i];
         
         // Skip long lines if configured
         if let Some(skip_len) = config.skip_long_lines {
@@ -381,6 +391,27 @@ fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>) -> Res
                 path_utils::format_path(path, &config.base_config)
             };
             
+            // Print context before the match
+            if config.context_lines > 0 {
+                let start_context = if i >= config.context_lines { i - config.context_lines } else { 0 };
+                for j in start_context..i {
+                    let context_line = &lines[j];
+                    let context_line_number = line_numbers[j];
+                    let display_context = if let Some(max_cols) = config.max_columns {
+                        unicode_utils::truncate_to_width(context_line, max_cols)
+                    } else {
+                        context_line.clone()
+                    };
+                    
+                    if config.show_line_numbers {
+                        println!("{}:{}-{}", formatted_path, context_line_number, display_context);
+                    } else {
+                        println!("{}-{}", formatted_path, display_context);
+                    }
+                }
+            }
+            
+            // Print the matching line
             let highlighted_line = if config.base_config.no_color {
                 line.clone()
             } else {
@@ -395,20 +426,46 @@ fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>) -> Res
             
             if config.context_lines > 0 {
                 if config.show_line_numbers {
-                    println!("{}:{}:{}", formatted_path, line_number, display_line);
+                    println!("{}:{}:{}", formatted_path, current_line_number, display_line);
                 } else {
                     println!("{}:{}", formatted_path, display_line);
                 }
             } else {
                 if config.show_line_numbers {
-                    println!("{}:{}{}", formatted_path, line_number, display_line);
+                    println!("{}:{}{}", formatted_path, current_line_number, display_line);
                 } else {
                     println!("{}:{}", formatted_path, display_line);
                 }
             }
             
+            // Print context after the match
+            if config.context_lines > 0 {
+                let end_context = std::cmp::min(i + config.context_lines + 1, lines.len());
+                for j in (i + 1)..end_context {
+                    let context_line = &lines[j];
+                    let context_line_number = line_numbers[j];
+                    let display_context = if let Some(max_cols) = config.max_columns {
+                        unicode_utils::truncate_to_width(context_line, max_cols)
+                    } else {
+                        context_line.clone()
+                    };
+                    
+                    if config.show_line_numbers {
+                        println!("{}:{}-{}", formatted_path, context_line_number, display_context);
+                    } else {
+                        println!("{}-{}", formatted_path, display_context);
+                    }
+                }
+            }
+            
             if let Some(max) = config.max_count {
                 if match_count >= max {
+                    break;
+                }
+            }
+            
+            if let Some(limit) = remaining_limit {
+                if output_count >= limit {
                     break;
                 }
             }
