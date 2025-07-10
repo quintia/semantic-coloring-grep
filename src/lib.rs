@@ -2,6 +2,7 @@ use ansi_term::Color;
 use globset::{Glob, GlobSetBuilder};
 use ignore::WalkBuilder;
 use std::path::{Path, PathBuf};
+pub use regex;
 
 #[derive(Debug, Clone)]
 pub struct Config {
