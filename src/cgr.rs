@@ -59,7 +59,7 @@ fn main() {
 fn run() -> Result<()> {
     let matches = Command::new("cgr")
         .version("0.2.0")
-        .about("セマンティックカラー機能付きgrepコマンド")
+        .about("Grep command with semantic color support")
         .arg(
             Arg::new("pattern")
                 .help("Pattern to search for")
@@ -69,8 +69,8 @@ fn run() -> Result<()> {
         .arg(
             Arg::new("files")
                 .help("File patterns to search in (use '.' for current directory)")
-                .num_args(1..)
-                .required(true)
+                .num_args(0..)
+                .required(false)
                 .value_name("files"),
         )
         .arg(
@@ -235,9 +235,13 @@ fn run() -> Result<()> {
     let pattern = matches.get_one::<String>("pattern").unwrap().clone();
     let file_patterns: Vec<String> = matches
         .get_many::<String>("files")
-        .unwrap()
-        .map(|s| s.clone())
-        .collect();
+        .map(|values| values.map(|s| s.clone()).collect())
+        .unwrap_or_else(Vec::new);
+    
+    // Check if no file patterns provided
+    if file_patterns.is_empty() {
+        return Err("No file patterns specified. To search current directory, explicitly specify '.' as an argument.".into());
+    }
 
     let mut config = CgrConfig::default();
     config.pattern = pattern;
@@ -311,12 +315,14 @@ fn run() -> Result<()> {
     config.base_config.no_color = matches.get_flag("no-color");
     config.no_file_color = matches.get_flag("no-file-color") || matches.get_flag("no-color");
 
-    let (file_patterns, search_paths) = pattern_matcher::parse_arguments(&file_patterns, &config.base_config.base_dir);
-
     if matches.get_flag("explain-args") {
+        // Parse arguments with validation for explain-args
+        let (file_patterns, search_paths) = pattern_matcher::parse_arguments_for_explain(&file_patterns, &config.base_config.base_dir)?;
         pattern_matcher::explain_patterns(&file_patterns, &search_paths);
         return Ok(());
     }
+    
+    let (file_patterns, search_paths) = pattern_matcher::parse_arguments(&file_patterns, &config.base_config.base_dir)?;
 
     let paths = pattern_matcher::build_walk_iterator(&file_patterns, &search_paths, &config.base_config)?;
 

@@ -14,12 +14,12 @@ fn main() {
 fn run() -> Result<()> {
     let matches = Command::new("cfind")
         .version("0.2.0")
-        .about("セマンティックカラー機能付きfindコマンド")
+        .about("Find command with semantic color support")
         .arg(
             Arg::new("files")
                 .help("File patterns to search for")
-                .num_args(1..)
-                .required(true)
+                .num_args(0..)
+                .required(false)
                 .value_name("files"),
         )
         .arg(
@@ -77,9 +77,13 @@ fn run() -> Result<()> {
 
     let file_patterns: Vec<String> = matches
         .get_many::<String>("files")
-        .unwrap()
-        .map(|s| s.clone())
-        .collect();
+        .map(|values| values.map(|s| s.clone()).collect())
+        .unwrap_or_else(Vec::new);
+    
+    // Check if no file patterns provided
+    if file_patterns.is_empty() {
+        return Err("No file patterns specified. To search current directory, explicitly specify '.' as an argument.".into());
+    }
 
     let mut config = Config::default();
     
@@ -97,12 +101,14 @@ fn run() -> Result<()> {
     config.no_ignore = matches.get_flag("no-ignore");
     config.sort_files = matches.get_flag("sort-files");
 
-    let (file_patterns, search_paths) = pattern_matcher::parse_arguments(&file_patterns, &config.base_dir);
-
     if matches.get_flag("explain-args") {
+        // Parse arguments with validation for explain-args
+        let (file_patterns, search_paths) = pattern_matcher::parse_arguments_for_explain(&file_patterns, &config.base_dir)?;
         pattern_matcher::explain_patterns(&file_patterns, &search_paths);
         return Ok(());
     }
+    
+    let (file_patterns, search_paths) = pattern_matcher::parse_arguments(&file_patterns, &config.base_dir)?;
 
     let paths = pattern_matcher::build_walk_iterator(&file_patterns, &search_paths, &config)?;
 

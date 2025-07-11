@@ -100,3 +100,43 @@ $ cfind --explain-args "*.md" "nonexistent" "src/"
 2. 一度探索パス（`/`を含む、既存ファイル/ディレクトリ）が見つかると、それ以降はすべて探索パスとして扱われる
 3. 存在しないファイル/ディレクトリで `/` を含まないものはファイルパターンとして扱われる
 4. 探索パスが指定されない場合は自動的に `./` が追加される
+
+### パターン配置ルール
+5. **制約**: ファイルパターンがディレクトリパターンの後ろに来てはいけない（エラー）
+6. **制約**: 既存ディレクトリ（exact-dir）はファイルパターンの後でなければならない（エラー）
+7. **柔軟**: 既存ファイル（exact-file）と Glob パターンはどこに配置してもよい
+
+### パターン順序の制約例
+
+#### 有効なパターン順序
+```
+$ cfind --explain-args "*.md" "*.txt" "src/"
+[file-pattern] "*.md"
+[file-pattern] "*.txt"
+[search-path] "src/"
+
+$ cfind --explain-args "*.md" "src"
+[file-pattern] "*.md"
+[exact-dir] "/Users/k.yamaguchi/Workspace/projects/cgr_t/src"
+
+$ cfind --explain-args "test.md" "*.txt"
+[exact-file] "/Users/k.yamaguchi/Workspace/projects/cgr_t/test.md"
+[file-pattern] "*.txt"
+[search-path] "./"
+
+$ cfind --explain-args "src/**/*.rs" "*.md"
+[glob-pattern] "src/**/*.rs"
+[file-pattern] "*.md"
+[search-path] "./"
+```
+
+#### 無効なパターン順序（エラー）
+```
+$ cfind --explain-args "*.md" "src/" "*.txt"
+Error: File pattern '*.txt' cannot appear after directory patterns. File patterns must come before directory patterns.
+
+$ cfind --explain-args "src"
+Error: Directory 'src' cannot appear before file patterns. Directories must come after file patterns.
+```
+
+この制約により、ripgrep の -g オプションの使用を回避しつつ、引数の順序を明確化している。

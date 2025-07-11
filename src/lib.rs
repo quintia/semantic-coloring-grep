@@ -145,26 +145,58 @@ pub mod pattern_matcher {
         PatternType::FilePattern(pattern.to_string())
     }
     
-    pub fn parse_arguments(args: &[String], base_dir: &Path) -> (Vec<PatternType>, Vec<PatternType>) {
+    pub fn parse_arguments(args: &[String], base_dir: &Path) -> Result<(Vec<PatternType>, Vec<PatternType>)> {
+        parse_arguments_with_explain(args, base_dir, false)
+    }
+    
+    pub fn parse_arguments_for_explain(args: &[String], base_dir: &Path) -> Result<(Vec<PatternType>, Vec<PatternType>)> {
+        parse_arguments_with_explain(args, base_dir, true)
+    }
+    
+    fn parse_arguments_with_explain(args: &[String], base_dir: &Path, is_explain: bool) -> Result<(Vec<PatternType>, Vec<PatternType>)> {
         let mut file_patterns = Vec::new();
         let mut search_paths = Vec::new();
         let mut found_search_path = false;
+        let mut has_file_patterns = false;
         
         for arg in args {
             let pattern_type = classify_pattern(arg, base_dir);
             
             // Once we find a search path, all subsequent args are search paths
             if found_search_path {
+                // Validate that file patterns don't come after directory patterns
+                if matches!(pattern_type, PatternType::FilePattern(_)) {
+                    let hint = if is_explain { "" } else { " Use --explain-args to check argument interpretation." };
+                    return Err(format!("File pattern '{}' cannot appear after directory patterns. File patterns must come before directory patterns.{}", arg, hint).into());
+                }
                 search_paths.push(pattern_type);
                 continue;
             }
             
             match pattern_type {
                 PatternType::FilePattern(_) => {
+                    has_file_patterns = true;
                     file_patterns.push(pattern_type);
                 }
-                _ => {
-                    // Directory, glob, or existing path - this is a search path
+                PatternType::ExistingPath(ref path) if path.is_dir() => {
+                    // exact-dir must come after file-pattern
+                    if !has_file_patterns {
+                        let hint = if is_explain { "" } else { " Use --explain-args to check argument interpretation." };
+                        return Err(format!("Directory '{}' cannot appear before file patterns. Directories must come after file patterns.{}", arg, hint).into());
+                    }
+                    found_search_path = true;
+                    search_paths.push(pattern_type);
+                }
+                PatternType::ExistingPath(_) | PatternType::GlobPattern(_) => {
+                    // exact-file and glob-pattern can appear anywhere
+                    if has_file_patterns || found_search_path {
+                        search_paths.push(pattern_type);
+                    } else {
+                        file_patterns.push(pattern_type);
+                    }
+                }
+                PatternType::DirectoryPattern(_) => {
+                    // Directory patterns start search paths
                     found_search_path = true;
                     search_paths.push(pattern_type);
                 }
@@ -176,7 +208,7 @@ pub mod pattern_matcher {
             search_paths.push(PatternType::DirectoryPattern("./".to_string()));
         }
         
-        (file_patterns, search_paths)
+        Ok((file_patterns, search_paths))
     }
     
     pub fn explain_patterns(file_patterns: &[PatternType], search_paths: &[PatternType]) {
