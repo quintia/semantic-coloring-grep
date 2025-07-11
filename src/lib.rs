@@ -145,8 +145,75 @@ pub mod pattern_matcher {
         PatternType::FilePattern(pattern.to_string())
     }
     
+    pub fn parse_arguments(args: &[String], base_dir: &Path) -> (Vec<PatternType>, Vec<PatternType>) {
+        let mut file_patterns = Vec::new();
+        let mut search_paths = Vec::new();
+        let mut found_search_path = false;
+        
+        for arg in args {
+            let pattern_type = classify_pattern(arg, base_dir);
+            
+            // Once we find a search path, all subsequent args are search paths
+            if found_search_path {
+                search_paths.push(pattern_type);
+                continue;
+            }
+            
+            match pattern_type {
+                PatternType::FilePattern(_) => {
+                    file_patterns.push(pattern_type);
+                }
+                _ => {
+                    // Directory, glob, or existing path - this is a search path
+                    found_search_path = true;
+                    search_paths.push(pattern_type);
+                }
+            }
+        }
+        
+        // If no search paths found, add current directory
+        if search_paths.is_empty() {
+            search_paths.push(PatternType::DirectoryPattern("./".to_string()));
+        }
+        
+        (file_patterns, search_paths)
+    }
+    
+    pub fn explain_patterns(file_patterns: &[PatternType], search_paths: &[PatternType]) {
+        for pattern in file_patterns {
+            match pattern {
+                PatternType::FilePattern(p) => println!("[file-pattern] \"{}\"", p),
+                PatternType::GlobPattern(p) => println!("[glob-pattern] \"{}\"", p),
+                PatternType::DirectoryPattern(p) => println!("[search-path] \"{}\"", p),
+                PatternType::ExistingPath(p) => {
+                    if p.is_file() {
+                        println!("[exact-file] \"{}\"", p.display());
+                    } else {
+                        println!("[exact-dir] \"{}\"", p.display());
+                    }
+                }
+            }
+        }
+        
+        for pattern in search_paths {
+            match pattern {
+                PatternType::FilePattern(p) => println!("[file-pattern] \"{}\"", p),
+                PatternType::GlobPattern(p) => println!("[glob-pattern] \"{}\"", p),
+                PatternType::DirectoryPattern(p) => println!("[search-path] \"{}\"", p),
+                PatternType::ExistingPath(p) => {
+                    if p.is_file() {
+                        println!("[exact-file] \"{}\"", p.display());
+                    } else {
+                        println!("[exact-dir] \"{}\"", p.display());
+                    }
+                }
+            }
+        }
+    }
+    
     pub fn build_walk_iterator(
-        patterns: &[PatternType],
+        file_patterns: &[PatternType],
+        search_paths: &[PatternType],
         config: &Config,
     ) -> Result<impl Iterator<Item = PathBuf>> {
         let mut builder = WalkBuilder::new(&config.base_dir);
@@ -159,17 +226,27 @@ pub mod pattern_matcher {
             builder.ignore(false);
         }
         
-        let mut file_patterns = Vec::new();
+        let mut file_pattern_strs = Vec::new();
         let mut directory_patterns = Vec::new();
         let mut glob_patterns = Vec::new();
         let mut existing_paths = Vec::new();
         
-        for pattern in patterns {
+        // Process file patterns
+        for pattern in file_patterns {
             match pattern {
-                PatternType::FilePattern(p) => file_patterns.push(p),
+                PatternType::FilePattern(p) => file_pattern_strs.push(p),
+                PatternType::GlobPattern(p) => glob_patterns.push(p),
+                _ => {} // File patterns shouldn't contain other types
+            }
+        }
+        
+        // Process search paths
+        for pattern in search_paths {
+            match pattern {
                 PatternType::DirectoryPattern(p) => directory_patterns.push(p),
                 PatternType::GlobPattern(p) => glob_patterns.push(p),
                 PatternType::ExistingPath(p) => existing_paths.push(p),
+                _ => {} // Search paths shouldn't contain FilePattern
             }
         }
         
@@ -197,36 +274,13 @@ pub mod pattern_matcher {
             }
         }
         
-        for dir_pattern in directory_patterns {
-            let walk_path = if dir_pattern.starts_with('/') {
-                PathBuf::from(dir_pattern)
-            } else {
-                config.base_dir.join(dir_pattern)
-            };
-            
-            if walk_path.exists() && walk_path.is_dir() {
-                let mut sub_builder = WalkBuilder::new(&walk_path);
-                if let Some(depth) = config.max_depth {
-                    sub_builder.max_depth(Some(depth));
-                }
-                if config.no_ignore {
-                    sub_builder.ignore(false);
-                }
-                
-                for entry in sub_builder.build() {
-                    if let Ok(entry) = entry {
-                        if entry.file_type().map_or(false, |ft| ft.is_file()) {
-                            paths.push(entry.path().to_path_buf());
-                        }
-                    }
-                }
-            }
-        }
+        // This section is now handled below in the pattern matching logic
         
-        if !file_patterns.is_empty() || !glob_patterns.is_empty() {
+        // Apply file patterns and glob patterns to search paths
+        if !file_pattern_strs.is_empty() || !glob_patterns.is_empty() {
             let mut glob_builder = GlobSetBuilder::new();
             
-            for file_pattern in file_patterns {
+            for file_pattern in file_pattern_strs {
                 glob_builder.add(Glob::new(file_pattern)?);
             }
             
@@ -236,12 +290,58 @@ pub mod pattern_matcher {
             
             let glob_set = glob_builder.build()?;
             
-            for entry in builder.build() {
-                if let Ok(entry) = entry {
-                    if entry.file_type().map_or(false, |ft| ft.is_file()) {
-                        let path = entry.path();
-                        if glob_set.is_match(path) {
-                            paths.push(path.to_path_buf());
+            // Apply patterns to each search path
+            for dir_pattern in directory_patterns {
+                let walk_path = if dir_pattern.starts_with('/') {
+                    PathBuf::from(dir_pattern)
+                } else {
+                    config.base_dir.join(dir_pattern)
+                };
+                
+                if walk_path.exists() && walk_path.is_dir() {
+                    let mut sub_builder = WalkBuilder::new(&walk_path);
+                    if let Some(depth) = config.max_depth {
+                        sub_builder.max_depth(Some(depth));
+                    }
+                    if config.no_ignore {
+                        sub_builder.ignore(false);
+                    }
+                    
+                    for entry in sub_builder.build() {
+                        if let Ok(entry) = entry {
+                            if entry.file_type().map_or(false, |ft| ft.is_file()) {
+                                let path = entry.path();
+                                if glob_set.is_match(path) {
+                                    paths.push(path.to_path_buf());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // No file patterns, just return all files from search paths
+            for dir_pattern in directory_patterns {
+                let walk_path = if dir_pattern.starts_with('/') {
+                    PathBuf::from(dir_pattern)
+                } else {
+                    config.base_dir.join(dir_pattern)
+                };
+                
+                if walk_path.exists() && walk_path.is_dir() {
+                    let mut sub_builder = WalkBuilder::new(&walk_path);
+                    if let Some(depth) = config.max_depth {
+                        sub_builder.max_depth(Some(depth));
+                    }
+                    if config.no_ignore {
+                        sub_builder.ignore(false);
+                    }
+                    
+                    for entry in sub_builder.build() {
+                        if let Ok(entry) = entry {
+                            if entry.file_type().map_or(false, |ft| ft.is_file()) {
+                                paths.push(entry.path().to_path_buf());
+                            }
                         }
                     }
                 }

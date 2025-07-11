@@ -224,6 +224,12 @@ fn run() -> Result<()> {
                 .help("Sort files within each directory for deterministic output")
                 .action(clap::ArgAction::SetTrue),
         )
+        .arg(
+            Arg::new("explain-args")
+                .long("explain-args")
+                .help("Show how arguments are interpreted")
+                .action(clap::ArgAction::SetTrue),
+        )
         .get_matches();
 
     let pattern = matches.get_one::<String>("pattern").unwrap().clone();
@@ -305,12 +311,14 @@ fn run() -> Result<()> {
     config.base_config.no_color = matches.get_flag("no-color");
     config.no_file_color = matches.get_flag("no-file-color") || matches.get_flag("no-color");
 
-    let patterns: Vec<_> = file_patterns
-        .iter()
-        .map(|pattern| pattern_matcher::classify_pattern(pattern, &config.base_config.base_dir))
-        .collect();
+    let (file_patterns, search_paths) = pattern_matcher::parse_arguments(&file_patterns, &config.base_config.base_dir);
 
-    let paths = pattern_matcher::build_walk_iterator(&patterns, &config.base_config)?;
+    if matches.get_flag("explain-args") {
+        pattern_matcher::explain_patterns(&file_patterns, &search_paths);
+        return Ok(());
+    }
+
+    let paths = pattern_matcher::build_walk_iterator(&file_patterns, &search_paths, &config.base_config)?;
 
     search_files(paths, &config)?;
 

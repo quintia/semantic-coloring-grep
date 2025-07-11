@@ -22,3 +22,81 @@ noglobで使う前提で * パターンがそのまま渡ってくるので自�
 --bas-dir を基準とする。指定がなければカレントディレクトリが基準
 
 --max-depth は rg のヘルプに準拠しつつ、無理のない実装でよい
+
+
+## --explain-args テスト結果
+
+以下は `cfind --explain-args` による各種パターンの解釈結果:
+
+### ファイルパターンのみ
+```
+$ cfind --explain-args "*.md"
+[file-pattern] "*.md"
+[search-path] "./"
+
+$ cfind --explain-args "*.md" "*.txt"
+[file-pattern] "*.md"
+[file-pattern] "*.txt"
+[search-path] "./"
+```
+
+### ファイルパターン + 探索パス
+```
+$ cfind --explain-args "*.md" "src/"
+[file-pattern] "*.md"
+[search-path] "src/"
+
+$ cfind --explain-args "*.md" "*.txt" "src/" "test_file/"
+[file-pattern] "*.md"
+[file-pattern] "*.txt"
+[search-path] "src/"
+[search-path] "test_file/"
+```
+
+### 探索パスのみ
+```
+$ cfind --explain-args "."
+[search-path] "./"
+
+$ cfind --explain-args ".."
+[search-path] "../"
+```
+
+### 既存ファイル/ディレクトリ
+```
+$ cfind --explain-args "test.md"
+[exact-file] "/Users/k.yamaguchi/Workspace/projects/cgr_t/test.md"
+
+$ cfind --explain-args "src"
+[exact-dir] "/Users/k.yamaguchi/Workspace/projects/cgr_t/src"
+```
+
+### Globパターン
+```
+$ cfind --explain-args "src/**/*.rs"
+[glob-pattern] "src/**/*.rs"
+
+$ cfind --explain-args "src/lib.rs"
+[glob-pattern] "src/lib.rs"
+
+$ cfind --explain-args "src/nonexistent.rs"
+[glob-pattern] "src/nonexistent.rs"
+```
+
+### 存在しないファイル/ディレクトリ
+```
+$ cfind --explain-args "nonexistent"
+[file-pattern] "nonexistent"
+[search-path] "./"
+
+$ cfind --explain-args "*.md" "nonexistent" "src/"
+[file-pattern] "*.md"
+[file-pattern] "nonexistent"
+[search-path] "src/"
+```
+
+### 動作ルール
+1. `/` を含まないパターンは最初にファイルパターンとして扱われる
+2. 一度探索パス（`/`を含む、既存ファイル/ディレクトリ）が見つかると、それ以降はすべて探索パスとして扱われる
+3. 存在しないファイル/ディレクトリで `/` を含まないものはファイルパターンとして扱われる
+4. 探索パスが指定されない場合は自動的に `./` が追加される
