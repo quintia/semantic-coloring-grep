@@ -25,6 +25,7 @@ struct CgrConfig {
     skip_long_lines: Option<usize>,
     output_limit: Option<usize>,
     no_file_color: bool,
+    quiet_errors: bool,
 }
 
 impl Default for CgrConfig {
@@ -45,6 +46,7 @@ impl Default for CgrConfig {
             skip_long_lines: None,
             output_limit: None,
             no_file_color: false,
+            quiet_errors: false,
         }
     }
 }
@@ -241,6 +243,12 @@ fn run() -> Result<()> {
                 .action(clap::ArgAction::SetTrue),
         )
         .arg(
+            Arg::new("quiet-errors")
+                .long("quiet-errors")
+                .help("Don't show error messages for binary files")
+                .action(clap::ArgAction::SetTrue),
+        )
+        .arg(
             Arg::new("no-ignore")
                 .long("no-ignore")
                 .help("Don't respect .gitignore and other ignore files")
@@ -350,6 +358,7 @@ fn run() -> Result<()> {
     // Color handling
     config.base_config.no_color = matches.get_flag("no-color");
     config.no_file_color = matches.get_flag("no-file-color") || matches.get_flag("no-color");
+    config.quiet_errors = matches.get_flag("quiet-errors");
 
     
     let (file_patterns, search_paths) = pattern_matcher::parse_arguments(&file_patterns, &config.base_config.base_dir)?;
@@ -414,7 +423,25 @@ fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>, remain
     
     // Read all lines first for context processing
     for line_result in reader.lines() {
-        let line = line_result?;
+        let line = match line_result {
+            Ok(line) => line,
+            Err(e) => {
+                let display_path = if let Ok(relative) = path.strip_prefix(&config.base_config.base_dir) {
+                    relative.to_path_buf()
+                } else {
+                    path.to_path_buf()
+                };
+                if !config.quiet_errors {
+                    let warning_color = if config.base_config.dark_theme {
+                        Color::RGB(220, 220, 220) // Lighter than context gray for dark theme
+                    } else {
+                        Color::RGB(120, 120, 120) // Lighter than context gray for light theme
+                    };
+                    eprintln!("{}Warning: Skipping binary file: {} ({}){}", warning_color.prefix(), display_path.display(), e, warning_color.suffix());
+                }
+                return Ok(0);
+            }
+        };
         line_number += 1;
         lines.push(line);
         line_numbers.push(line_number);
