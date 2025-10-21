@@ -266,13 +266,13 @@ fn run() -> Result<()> {
         .get_matches();
 
     let pattern = matches.get_one::<String>("pattern").unwrap().clone();
-    let file_patterns: Vec<String> = matches
+    let paths: Vec<String> = matches
         .get_many::<String>("files")
         .map(|values| values.map(|s| s.clone()).collect())
         .unwrap_or_else(Vec::new);
-    
-    // Check if no file patterns provided
-    if file_patterns.is_empty() {
+
+    // Check if no paths provided
+    if paths.is_empty() {
         return Err("引数が必要です。現在のディレクトリを指定するには明示的に '.' を書いてください".into());
     }
 
@@ -360,12 +360,10 @@ fn run() -> Result<()> {
     config.no_file_color = matches.get_flag("no-file-color") || matches.get_flag("no-color");
     config.quiet_errors = matches.get_flag("quiet-errors");
 
-    
-    let (file_patterns, search_paths) = pattern_matcher::parse_arguments(&file_patterns, &config.base_config.base_dir)?;
 
-    let paths = pattern_matcher::build_walk_iterator(&file_patterns, &search_paths, &config.base_config)?;
+    let result_paths = pattern_matcher::build_walk_iterator(&paths, &config.base_config)?;
 
-    search_files(paths, &config)?;
+    search_files(result_paths, &config)?;
 
     Ok(())
 }

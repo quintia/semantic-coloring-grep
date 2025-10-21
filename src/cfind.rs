@@ -107,13 +107,13 @@ fn run() -> Result<()> {
         )
         .get_matches();
 
-    let file_patterns: Vec<String> = matches
+    let paths: Vec<String> = matches
         .get_many::<String>("files")
         .map(|values| values.map(|s| s.clone()).collect())
         .unwrap_or_else(Vec::new);
-    
-    // Check if no file patterns provided
-    if file_patterns.is_empty() {
+
+    // Check if no paths provided
+    if paths.is_empty() {
         return Err("引数が必要です。現在のディレクトリを指定するには明示的に '.' を書いてください".into());
     }
 
@@ -144,12 +144,10 @@ fn run() -> Result<()> {
         config.glob_patterns = globs.map(|s| s.clone()).collect();
     }
 
-    
-    let (file_patterns, search_paths) = pattern_matcher::parse_arguments(&file_patterns, &config.base_dir)?;
 
-    let paths = pattern_matcher::build_walk_iterator(&file_patterns, &search_paths, &config)?;
+    let result_paths = pattern_matcher::build_walk_iterator(&paths, &config)?;
 
-    for path in paths {
+    for path in result_paths {
         println!("{}", path_utils::format_path(&path, &config));
     }
 

@@ -8,7 +8,8 @@
 - **cgr**: セマンティックカラー機能付きgrepコマンド
 - パス表示にセマンティックカラーを適用
 - .gitignoreファイルに対応
-- 高速な検索（ripgrepのクレートを活用）
+- 高速な検索（ignoreクレートを活用）
+- ripgrep準拠のパス引数処理
 
 ## インストール
 
@@ -21,14 +22,14 @@ cargo build --release
 ### cfind
 
 ```bash
-Usage: cfind [OPTIONS] [files]...
+Usage: cfind [OPTIONS] [PATH]...
 
 Arguments:
-  [files]...  File patterns to search for
+  [PATH]...  ファイルまたはディレクトリのパス（省略時はエラー、'.' で現在のディレクトリ）
 
 Options:
   -d, --max-depth <NUM>      Maximum directory depth
-  -g, --glob <GLOB>          Include or exclude files and directories for searching that match the given glob
+  -g, --glob <GLOB>          検索するファイルのパターン（例: "*.rs", "test*"）
   -., --hidden               Search hidden files and directories
   -L, --follow               Follow symbolic links
       --one-file-system      Don't cross filesystem boundaries
@@ -43,14 +44,35 @@ Options:
   -V, --version              Print version
 ```
 
+**使用例:**
+```bash
+# カレントディレクトリのすべてのファイルを列挙
+cfind .
+
+# target/debugディレクトリのすべてのファイルを列挙（末尾スラッシュは不要）
+cfind target/debug
+
+# src/ディレクトリから.rsファイルのみを検索
+cfind -g "*.rs" src/
+
+# 複数のディレクトリを検索
+cfind src/ tests/
+
+# 隠しファイルも含めて検索
+cfind -. .
+
+# .gitignoreを無視して検索
+cfind --no-ignore target/
+```
+
 ### cgr
 
 ```bash
-Usage: cgr [OPTIONS] <pattern> [files]...
+Usage: cgr [OPTIONS] <pattern> [PATH]...
 
 Arguments:
-  <pattern>   Pattern to search for
-  [files]...  File patterns to search in (use '.' for current directory)
+  <pattern>  検索パターン（デフォルトは正規表現）
+  [PATH]...  検索対象のファイルまたはディレクトリ（省略時はエラー、'.' で現在のディレクトリ）
 
 Options:
   -E                           Treat pattern as regex (default)
@@ -58,7 +80,7 @@ Options:
   -i, --ignore-case            Ignore case
   -v, --invert-match           Invert match
   -d, --max-depth <NUM>        Maximum directory depth
-  -g, --glob <GLOB>            Include or exclude files and directories for searching that match the given glob
+  -g, --glob <GLOB>            検索対象のファイルパターン（例: "*.rs"）
   -., --hidden                 Search hidden files and directories
   -L, --follow                 Follow symbolic links
       --one-file-system        Don't cross filesystem boundaries
@@ -83,7 +105,48 @@ Options:
   -V, --version                Print version
 ```
 
-<files>の仕様はFILE_PATTERNS.md 参照
+**使用例:**
+```bash
+# 特定のファイルで検索
+cgr "use" src/lib.rs
+
+# src/ディレクトリ全体を検索
+cgr "Config" src/
+
+# .rsファイルのみを対象に検索
+cgr -g "*.rs" "pattern" .
+
+# 大文字小文字を区別せずに検索
+cgr -i "error" src/
+
+# リテラル文字列として検索（正規表現ではない）
+cgr -e "fn main()" src/
+
+# コンテキスト付きで検索
+cgr -C 3 "TODO" src/
+```
+
+## パス引数の仕様（ripgrep準拠）
+
+cfindとcgrは、ripgrepと同じパス引数の仕様に従います：
+
+- **`[PATH]...`** はファイルまたはディレクトリのパスを指定します
+- ディレクトリを指定すると、再帰的に検索されます
+- **末尾のスラッシュ（`/`）の有無は関係ありません**
+  - `cfind target/debug` と `cfind target/debug/` は同じ動作
+- ファイルパターンは **`-g/--glob`** オプションで指定します
+  - 例: `cfind -g "*.rs" src/`
+- コマンドラインで指定されたパスは、.gitignoreなどのignoreルールを上書きします
+
+### ファイルパターンの指定方法
+
+```bash
+# ❌ 古い仕様（サポートされていません）
+cfind "*.rs" src/
+
+# ✅ 正しい仕様
+cfind -g "*.rs" src/
+```
 
 ## セマンティックカラー
 
