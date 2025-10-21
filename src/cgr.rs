@@ -60,7 +60,7 @@ fn main() {
 
 fn run() -> Result<()> {
     let matches = Command::new("cgr")
-        .version("0.2.0")
+        .version(env!("CARGO_PKG_VERSION"))
         .about("Grep command with semantic color support")
         .arg(
             Arg::new("pattern")

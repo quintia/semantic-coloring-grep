@@ -13,7 +13,7 @@ fn main() {
 
 fn run() -> Result<()> {
     let matches = Command::new("cfind")
-        .version("0.2.0")
+        .version(env!("CARGO_PKG_VERSION"))
         .about("Find command with semantic color support")
         .arg(
             Arg::new("files")
