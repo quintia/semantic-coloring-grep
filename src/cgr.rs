@@ -26,6 +26,7 @@ struct CgrConfig {
     output_limit: Option<usize>,
     no_file_color: bool,
     quiet_errors: bool,
+    show_searched: bool,
 }
 
 impl Default for CgrConfig {
@@ -47,6 +48,7 @@ impl Default for CgrConfig {
             output_limit: None,
             no_file_color: false,
             quiet_errors: false,
+            show_searched: false,
         }
     }
 }
@@ -263,6 +265,12 @@ fn run() -> Result<()> {
                 .default_missing_value("path")
                 .num_args(0..=1),
         )
+        .arg(
+            Arg::new("show-searched")
+                .long("show-searched")
+                .help("Show all searched files including those with no matches")
+                .action(clap::ArgAction::SetTrue),
+        )
         .get_matches();
 
     let pattern = matches.get_one::<String>("pattern").unwrap().clone();
@@ -308,6 +316,11 @@ fn run() -> Result<()> {
     // -C and -G are mutually exclusive
     if matches.get_one::<usize>("context").is_some() && matches.get_one::<usize>("group-context").is_some() {
         return Err("Options -C and -G are mutually exclusive".into());
+    }
+
+    // --show-searched and -G are mutually exclusive
+    if matches.get_flag("show-searched") && matches.get_one::<usize>("group-context").is_some() {
+        return Err("Options --show-searched and -G are mutually exclusive".into());
     }
     
     if let Some(max_count) = matches.get_one::<usize>("max-count") {
@@ -359,6 +372,7 @@ fn run() -> Result<()> {
     config.base_config.no_color = matches.get_flag("no-color");
     config.no_file_color = matches.get_flag("no-file-color") || matches.get_flag("no-color");
     config.quiet_errors = matches.get_flag("quiet-errors");
+    config.show_searched = matches.get_flag("show-searched");
 
 
     let result_paths = pattern_matcher::build_walk_iterator(&paths, &config.base_config)?;
@@ -480,15 +494,18 @@ fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>, remain
         }
     }
     
-    if matches.is_empty() {
-        return Ok(0);
-    }
-    
     let formatted_path = if config.no_file_color {
         path_utils::format_path(path, &Config { no_color: true, ..config.base_config.clone() })
     } else {
         path_utils::format_path(path, &config.base_config)
     };
+
+    if matches.is_empty() {
+        if config.show_searched {
+            println!("{}-", formatted_path);
+        }
+        return Ok(0);
+    }
     
     if let Some(group_context) = config.group_context {
         // Group context mode (rg-style)
