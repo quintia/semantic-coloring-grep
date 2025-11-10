@@ -17,6 +17,7 @@ struct CgrConfig {
     invert_match: bool,
     show_line_numbers: bool,
     context_lines: usize,
+    group_context: Option<usize>,
     max_count: Option<usize>,
     max_file_size: Option<usize>,
     word_regexp: bool,
@@ -36,6 +37,7 @@ impl Default for CgrConfig {
             invert_match: false,
             show_line_numbers: true,
             context_lines: 0,
+            group_context: None,
             max_count: None,
             max_file_size: Some(10 * 1024 * 1024), // 10MB default
             word_regexp: false,
@@ -56,7 +58,7 @@ fn main() {
 
 fn run() -> Result<()> {
     let matches = Command::new("cgr")
-        .version("0.1.0")
+        .version("0.2.0")
         .about("セマンティックカラー機能付きgrepコマンド")
         .arg(
             Arg::new("pattern")
@@ -124,6 +126,14 @@ fn run() -> Result<()> {
                 .short('C')
                 .long("context")
                 .help("Show context lines")
+                .value_name("NUM")
+                .value_parser(clap::value_parser!(usize)),
+        )
+        .arg(
+            Arg::new("group-context")
+                .short('G')
+                .long("group-context")
+                .help("Show context lines with rg-style grouping")
                 .value_name("NUM")
                 .value_parser(clap::value_parser!(usize)),
         )
@@ -246,6 +256,15 @@ fn run() -> Result<()> {
     
     if let Some(context) = matches.get_one::<usize>("context") {
         config.context_lines = *context;
+    }
+    
+    if let Some(group_context) = matches.get_one::<usize>("group-context") {
+        config.group_context = Some(*group_context);
+    }
+    
+    // -C and -G are mutually exclusive
+    if matches.get_one::<usize>("context").is_some() && matches.get_one::<usize>("group-context").is_some() {
+        return Err("Options -C and -G are mutually exclusive".into());
     }
     
     if let Some(max_count) = matches.get_one::<usize>("max-count") {
@@ -402,7 +421,10 @@ fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>, remain
         path_utils::format_path(path, &config.base_config)
     };
     
-    if config.context_lines > 0 {
+    if let Some(group_context) = config.group_context {
+        // Group context mode (rg-style)
+        output_count += output_group_context(path, &lines, &line_numbers, &matches, &config, &regex, group_context, remaining_limit)?;
+    } else if config.context_lines > 0 {
         // Process matches with context merging
         let mut ranges = Vec::new();
         
@@ -514,6 +536,114 @@ fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>, remain
             }
         }
     }
+    
+    Ok(output_count)
+}
+
+fn output_group_context(
+    path: &PathBuf,
+    lines: &[String],
+    line_numbers: &[usize],
+    matches: &[usize],
+    config: &CgrConfig,
+    regex: &Option<Regex>,
+    group_context: usize,
+    remaining_limit: Option<usize>,
+) -> Result<usize> {
+    let mut output_count = 0;
+    let mut ranges = Vec::new();
+    
+    // Build context ranges
+    for &match_idx in matches {
+        let start = if match_idx >= group_context { match_idx - group_context } else { 0 };
+        let end = std::cmp::min(match_idx + group_context + 1, lines.len());
+        ranges.push((start, end, match_idx));
+    }
+    
+    // Merge overlapping ranges
+    let mut merged_ranges: Vec<(usize, usize, Vec<usize>)> = Vec::new();
+    for (start, end, match_idx) in ranges {
+        if let Some(last) = merged_ranges.last_mut() {
+            if start <= last.1 {
+                last.1 = std::cmp::max(last.1, end);
+                last.2.push(match_idx);
+            } else {
+                merged_ranges.push((start, end, vec![match_idx]));
+            }
+        } else {
+            merged_ranges.push((start, end, vec![match_idx]));
+        }
+    }
+    
+    // Output file header
+    let formatted_path = if config.no_file_color {
+        path_utils::format_path(path, &Config { no_color: true, ..config.base_config.clone() })
+    } else {
+        path_utils::format_path(path, &config.base_config)
+    };
+    
+    println!("{}", formatted_path);
+    
+    // Process each chunk
+    for (i, (start, end, match_indices)) in merged_ranges.iter().enumerate() {
+        // Add separator between chunks
+        if i > 0 {
+            println!("--");
+        }
+        
+        for j in *start..*end {
+            if let Some(limit) = remaining_limit {
+                if output_count >= limit {
+                    return Ok(output_count);
+                }
+            }
+            
+            let line = &lines[j];
+            let line_num = line_numbers[j];
+            let is_match = match_indices.contains(&j);
+            
+            let display_line = if let Some(max_cols) = config.max_columns {
+                unicode_utils::truncate_to_width(line, max_cols)
+            } else {
+                line.to_string()
+            };
+            
+            if is_match {
+                output_count += 1;
+                let highlighted_line = if config.base_config.no_color {
+                    display_line
+                } else {
+                    highlight_matches(&display_line, &config.pattern, regex, config.ignore_case)
+                };
+                
+                if config.show_line_numbers {
+                    println!("{}: {}", line_num, highlighted_line);
+                } else {
+                    println!("{}", highlighted_line);
+                }
+            } else {
+                let colored_context = if config.base_config.no_color {
+                    display_line
+                } else {
+                    let gray_color = if config.base_config.dark_theme {
+                        Color::RGB(200, 200, 200)
+                    } else {
+                        Color::RGB(100, 100, 100)
+                    };
+                    gray_color.paint(&display_line).to_string()
+                };
+                
+                if config.show_line_numbers {
+                    println!("{}- {}", line_num, colored_context);
+                } else {
+                    println!("{}", colored_context);
+                }
+            }
+        }
+    }
+    
+    // Add blank line after file
+    println!();
     
     Ok(output_count)
 }

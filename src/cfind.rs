@@ -13,7 +13,7 @@ fn main() {
 
 fn run() -> Result<()> {
     let matches = Command::new("cfind")
-        .version("0.1.0")
+        .version("0.2.0")
         .about("セマンティックカラー機能付きfindコマンド")
         .arg(
             Arg::new("files")
