@@ -13,6 +13,11 @@ pub struct Config {
     pub no_color: bool,
     pub no_ignore: bool,
     pub sort_files: bool,
+    pub hidden: bool,
+    pub follow_links: bool,
+    pub one_file_system: bool,
+    pub max_filesize: Option<usize>,
+    pub glob_patterns: Vec<String>,
 }
 
 impl Default for Config {
@@ -25,6 +30,11 @@ impl Default for Config {
             no_color: false,
             no_ignore: false,
             sort_files: false,
+            hidden: false,
+            follow_links: false,
+            one_file_system: false,
+            max_filesize: None,
+            glob_patterns: Vec::new(),
         }
     }
 }
@@ -258,6 +268,18 @@ pub mod pattern_matcher {
             builder.ignore(false);
         }
         
+        if config.hidden {
+            builder.hidden(false);
+        }
+        
+        if config.follow_links {
+            builder.follow_links(true);
+        }
+        
+        if config.one_file_system {
+            builder.same_file_system(true);
+        }
+        
         let mut file_pattern_strs = Vec::new();
         let mut directory_patterns = Vec::new();
         let mut glob_patterns = Vec::new();
@@ -295,6 +317,15 @@ pub mod pattern_matcher {
                 if config.no_ignore {
                     sub_builder.ignore(false);
                 }
+                if config.hidden {
+                    sub_builder.hidden(false);
+                }
+                if config.follow_links {
+                    sub_builder.follow_links(true);
+                }
+                if config.one_file_system {
+                    sub_builder.same_file_system(true);
+                }
                 
                 for entry in sub_builder.build() {
                     if let Ok(entry) = entry {
@@ -309,7 +340,7 @@ pub mod pattern_matcher {
         // This section is now handled below in the pattern matching logic
         
         // Apply file patterns and glob patterns to search paths
-        if !file_pattern_strs.is_empty() || !glob_patterns.is_empty() {
+        if !file_pattern_strs.is_empty() || !glob_patterns.is_empty() || !config.glob_patterns.is_empty() {
             let mut glob_builder = GlobSetBuilder::new();
             
             for file_pattern in file_pattern_strs {
@@ -317,6 +348,10 @@ pub mod pattern_matcher {
             }
             
             for glob_pattern in glob_patterns {
+                glob_builder.add(Glob::new(glob_pattern)?);
+            }
+            
+            for glob_pattern in &config.glob_patterns {
                 glob_builder.add(Glob::new(glob_pattern)?);
             }
             
@@ -338,12 +373,29 @@ pub mod pattern_matcher {
                     if config.no_ignore {
                         sub_builder.ignore(false);
                     }
+                    if config.hidden {
+                        sub_builder.hidden(false);
+                    }
+                    if config.follow_links {
+                        sub_builder.follow_links(true);
+                    }
+                    if config.one_file_system {
+                        sub_builder.same_file_system(true);
+                    }
                     
                     for entry in sub_builder.build() {
                         if let Ok(entry) = entry {
                             if entry.file_type().map_or(false, |ft| ft.is_file()) {
                                 let path = entry.path();
                                 if glob_set.is_match(path) {
+                                    // Check file size if max_filesize is set
+                                    if let Some(max_size) = config.max_filesize {
+                                        if let Ok(metadata) = entry.metadata() {
+                                            if metadata.len() > max_size as u64 {
+                                                continue;
+                                            }
+                                        }
+                                    }
                                     paths.push(path.to_path_buf());
                                 }
                             }
@@ -368,10 +420,27 @@ pub mod pattern_matcher {
                     if config.no_ignore {
                         sub_builder.ignore(false);
                     }
+                    if config.hidden {
+                        sub_builder.hidden(false);
+                    }
+                    if config.follow_links {
+                        sub_builder.follow_links(true);
+                    }
+                    if config.one_file_system {
+                        sub_builder.same_file_system(true);
+                    }
                     
                     for entry in sub_builder.build() {
                         if let Ok(entry) = entry {
                             if entry.file_type().map_or(false, |ft| ft.is_file()) {
+                                // Check file size if max_filesize is set
+                                if let Some(max_size) = config.max_filesize {
+                                    if let Ok(metadata) = entry.metadata() {
+                                        if metadata.len() > max_size as u64 {
+                                            continue;
+                                        }
+                                    }
+                                }
                                 paths.push(entry.path().to_path_buf());
                             }
                         }
