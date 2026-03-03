@@ -97,6 +97,7 @@ Options:
   -M, --max-columns <NUM>      Limit line output to NUM characters
       --skip-long-lines <NUM>  Skip lines longer than NUM characters (useful for minified JS/JSON)
       --output-limit <NUM>     Stop after outputting NUM matching lines across all files
+      --fit-terminal-width     Fit each output line to current terminal width to avoid wrapping
       --dark-theme             Use dark theme colors for file paths
       --no-file-color          Disable semantic coloring for file paths
       --no-ignore              Don't respect .gitignore and other ignore files

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::process;
 use regex::Regex;
 use ansi_term::Color;
+use terminal_size::{Width, terminal_size};
 
 use cgr::{Config, Result, pattern_matcher, path_utils, unicode_utils};
 
@@ -27,6 +28,8 @@ struct CgrConfig {
     no_file_color: bool,
     quiet_errors: bool,
     show_searched: bool,
+    fit_terminal_width: bool,
+    terminal_width: Option<usize>,
 }
 
 impl Default for CgrConfig {
@@ -49,6 +52,8 @@ impl Default for CgrConfig {
             no_file_color: false,
             quiet_errors: false,
             show_searched: false,
+            fit_terminal_width: false,
+            terminal_width: None,
         }
     }
 }
@@ -271,6 +276,12 @@ fn run() -> Result<()> {
                 .help("Show all searched files including those with no matches")
                 .action(clap::ArgAction::SetTrue),
         )
+        .arg(
+            Arg::new("fit-terminal-width")
+                .long("fit-terminal-width")
+                .help("Fit each output line to current terminal width to avoid wrapping")
+                .action(clap::ArgAction::SetTrue),
+        )
         .get_matches();
 
     let pattern = matches.get_one::<String>("pattern").unwrap().clone();
@@ -373,6 +384,12 @@ fn run() -> Result<()> {
     config.no_file_color = matches.get_flag("no-file-color") || matches.get_flag("no-color");
     config.quiet_errors = matches.get_flag("quiet-errors");
     config.show_searched = matches.get_flag("show-searched");
+    config.fit_terminal_width = matches.get_flag("fit-terminal-width");
+    config.terminal_width = if config.fit_terminal_width {
+        detect_terminal_width()
+    } else {
+        None
+    };
 
 
     let result_paths = pattern_matcher::build_walk_iterator(&paths, &config.base_config)?;
@@ -502,7 +519,7 @@ fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>, remain
 
     if matches.is_empty() {
         if config.show_searched {
-            println!("{}-", formatted_path);
+            emit_output_line(config, format!("{}-", formatted_path));
         }
         return Ok(0);
     }
@@ -566,9 +583,9 @@ fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>, remain
                     };
                     
                     if config.show_line_numbers {
-                        println!("{}:{}: {}", formatted_path, line_num, highlighted_line);
+                        emit_output_line(config, format!("{}:{}: {}", formatted_path, line_num, highlighted_line));
                     } else {
-                        println!("{}: {}", formatted_path, highlighted_line);
+                        emit_output_line(config, format!("{}: {}", formatted_path, highlighted_line));
                     }
                 } else {
                     let colored_context = if config.base_config.no_color {
@@ -583,9 +600,9 @@ fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>, remain
                     };
                     
                     if config.show_line_numbers {
-                        println!("{}:{}- {}", formatted_path, line_num, colored_context);
+                        emit_output_line(config, format!("{}:{}- {}", formatted_path, line_num, colored_context));
                     } else {
-                        println!("{}- {}", formatted_path, colored_context);
+                        emit_output_line(config, format!("{}- {}", formatted_path, colored_context));
                     }
                 }
             }
@@ -616,9 +633,9 @@ fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>, remain
             };
             
             if config.show_line_numbers {
-                println!("{}:{} {}", formatted_path, line_num, highlighted_line);
+                emit_output_line(config, format!("{}:{} {}", formatted_path, line_num, highlighted_line));
             } else {
-                println!("{}: {}", formatted_path, highlighted_line);
+                emit_output_line(config, format!("{}: {}", formatted_path, highlighted_line));
             }
         }
     }
@@ -668,13 +685,13 @@ fn output_group_context(
         path_utils::format_path(path, &config.base_config)
     };
     
-    println!("{}", formatted_path);
+    emit_output_line(config, formatted_path);
     
     // Process each chunk
     for (i, (start, end, match_indices)) in merged_ranges.iter().enumerate() {
         // Add separator between chunks
         if i > 0 {
-            println!("--");
+            emit_output_line(config, "--".to_string());
         }
         
         for j in *start..*end {
@@ -703,9 +720,9 @@ fn output_group_context(
                 };
                 
                 if config.show_line_numbers {
-                    println!("{}: {}", line_num, highlighted_line);
+                    emit_output_line(config, format!("{}: {}", line_num, highlighted_line));
                 } else {
-                    println!("{}", highlighted_line);
+                    emit_output_line(config, highlighted_line);
                 }
             } else {
                 let colored_context = if config.base_config.no_color {
@@ -720,9 +737,9 @@ fn output_group_context(
                 };
                 
                 if config.show_line_numbers {
-                    println!("{}- {}", line_num, colored_context);
+                    emit_output_line(config, format!("{}- {}", line_num, colored_context));
                 } else {
-                    println!("{}", colored_context);
+                    emit_output_line(config, colored_context);
                 }
             }
         }
@@ -770,4 +787,74 @@ fn highlight_matches(line: &str, pattern: &str, regex: &Option<Regex>, ignore_ca
             line.to_string()
         }
     }
+}
+
+fn detect_terminal_width() -> Option<usize> {
+    if let Ok(columns) = std::env::var("COLUMNS") {
+        if let Ok(parsed) = columns.parse::<usize>() {
+            if parsed > 0 {
+                return Some(parsed);
+            }
+        }
+    }
+
+    terminal_size().map(|(Width(w), _)| w as usize).filter(|w| *w > 0)
+}
+
+fn emit_output_line(config: &CgrConfig, line: String) {
+    if let Some(width) = config.terminal_width {
+        if config.fit_terminal_width {
+            println!("{}", truncate_ansi_to_width(&line, width));
+            return;
+        }
+    }
+    println!("{}", line);
+}
+
+fn truncate_ansi_to_width(input: &str, max_width: usize) -> String {
+    if max_width == 0 {
+        return String::new();
+    }
+
+    let mut output = String::new();
+    let bytes = input.as_bytes();
+    let mut i = 0;
+    let mut current_width = 0;
+    let mut truncated = false;
+
+    while i < bytes.len() {
+        if bytes[i] == 0x1b && i + 1 < bytes.len() && bytes[i + 1] == b'[' {
+            let start = i;
+            i += 2;
+            while i < bytes.len() {
+                let b = bytes[i];
+                i += 1;
+                if (0x40..=0x7e).contains(&b) {
+                    break;
+                }
+            }
+            output.push_str(&input[start..i]);
+            continue;
+        }
+
+        let ch = match input[i..].chars().next() {
+            Some(ch) => ch,
+            None => break,
+        };
+        let char_width = unicode_utils::display_width(ch.encode_utf8(&mut [0; 4]));
+        if current_width + char_width > max_width {
+            truncated = true;
+            break;
+        }
+
+        output.push(ch);
+        current_width += char_width;
+        i += ch.len_utf8();
+    }
+
+    if truncated && !output.ends_with("\x1b[0m") {
+        output.push_str("\x1b[0m");
+    }
+
+    output
 }
