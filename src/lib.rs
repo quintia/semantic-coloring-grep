@@ -98,8 +98,12 @@ pub mod semantic_color {
         let mut colored_segments = Vec::new();
         for segment in segments {
             if !segment.is_empty() {
-                let color = generate_semantic_color(segment, config.dark_theme);
-                colored_segments.push(color.paint(segment).to_string());
+                if segment == "." || segment == ".." {
+                    colored_segments.push(segment.to_string());
+                } else {
+                    let color = generate_semantic_color(segment, config.dark_theme);
+                    colored_segments.push(color.paint(segment).to_string());
+                }
             }
         }
         
@@ -300,5 +304,15 @@ mod tests {
         assert_eq!(unicode_utils::truncate_to_width("hello", 3), "hel");
         assert_eq!(unicode_utils::truncate_to_width("こんにちは", 6), "こんに");
         assert_eq!(unicode_utils::truncate_to_width("hello世界", 7), "hello世");
+    }
+
+    #[test]
+    fn test_dot_segments_are_not_colored() {
+        let config = Config::default();
+        let path = Path::new("./src/..");
+        let colored = semantic_color::colorize_path(path, &config);
+
+        assert!(colored.starts_with("./"));
+        assert!(colored.ends_with("/.."));
     }
 }
