@@ -26,7 +26,7 @@ struct CgrConfig {
     skip_long_lines: Option<usize>,
     output_limit: Option<usize>,
     no_file_color: bool,
-    quiet_errors: bool,
+    show_errors: bool,
     show_searched: bool,
     fit_terminal_width: bool,
     terminal_width: Option<usize>,
@@ -50,7 +50,7 @@ impl Default for CgrConfig {
             skip_long_lines: None,
             output_limit: None,
             no_file_color: false,
-            quiet_errors: false,
+            show_errors: false,
             show_searched: false,
             fit_terminal_width: false,
             terminal_width: None,
@@ -68,7 +68,7 @@ fn main() {
 fn run() -> Result<()> {
     let matches = Command::new("cgr")
         .version(env!("CARGO_PKG_VERSION"))
-        .about("Grep command with semantic color support")
+        .about("Grep command with color support")
         .arg(
             Arg::new("pattern")
                 .help("Pattern to search for")
@@ -246,13 +246,13 @@ fn run() -> Result<()> {
         .arg(
             Arg::new("no-file-color")
                 .long("no-file-color")
-                .help("Disable semantic coloring for file paths")
+                .help("Disable coloring for file paths")
                 .action(clap::ArgAction::SetTrue),
         )
         .arg(
-            Arg::new("quiet-errors")
-                .long("quiet-errors")
-                .help("Don't show error messages for binary files")
+            Arg::new("show-errors")
+                .long("show-errors")
+                .help("Show error messages for binary files")
                 .action(clap::ArgAction::SetTrue),
         )
         .arg(
@@ -382,7 +382,7 @@ fn run() -> Result<()> {
     // Color handling
     config.base_config.no_color = matches.get_flag("no-color");
     config.no_file_color = matches.get_flag("no-file-color") || matches.get_flag("no-color");
-    config.quiet_errors = matches.get_flag("quiet-errors");
+    config.show_errors = matches.get_flag("show-errors");
     config.show_searched = matches.get_flag("show-searched");
     config.fit_terminal_width = matches.get_flag("fit-terminal-width");
     config.terminal_width = if config.fit_terminal_width {
@@ -460,7 +460,7 @@ fn search_file(path: &PathBuf, config: &CgrConfig, regex: &Option<Regex>, remain
                 } else {
                     path.to_path_buf()
                 };
-                if !config.quiet_errors {
+                if config.show_errors {
                     let warning_color = if config.base_config.dark_theme {
                         Color::RGB(220, 220, 220) // Lighter than context gray for dark theme
                     } else {

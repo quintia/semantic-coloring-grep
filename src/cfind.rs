@@ -14,7 +14,7 @@ fn main() {
 fn run() -> Result<()> {
     let matches = Command::new("cfind")
         .version(env!("CARGO_PKG_VERSION"))
-        .about("Find command with semantic color support")
+        .about("Find command with coloring support")
         .arg(
             Arg::new("files")
                 .help("File patterns to search for")

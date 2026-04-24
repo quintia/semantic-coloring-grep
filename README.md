@@ -1,12 +1,12 @@
 # cfind & cgr
 
-`find` と `grep` の代替となるコマンドラインツールです。セマンティックカラー機能を持ち、ファイルパスを見やすく色分けして表示します。
+`find` と `grep` の代替となるコマンドラインツールです。カラーリング機能を持ち、ファイルパスを見やすく色分けして表示します。
 
 ## 機能
 
-- **cfind**: セマンティックカラー機能付きfindコマンド
-- **cgr**: セマンティックカラー機能付きgrepコマンド
-- パス表示にセマンティックカラーを適用
+- **cfind**: カラーリング機能付きfindコマンド
+- **cgr**: カラーリング機能付きgrepコマンド
+- パス表示にカラーリングを適用
 - .gitignoreファイルに対応
 - 高速な検索（ignoreクレートを活用）
 - ripgrep準拠のパス引数処理
@@ -99,7 +99,7 @@ Options:
       --output-limit <NUM>     Stop after outputting NUM matching lines across all files
       --fit-terminal-width     Fit each output line to current terminal width to avoid wrapping
       --dark-theme             Use dark theme colors for file paths
-      --no-file-color          Disable semantic coloring for file paths
+      --no-file-color          Disable coloring for file paths
       --no-ignore              Don't respect .gitignore and other ignore files
       --sort [<SORT>]          Sort results by path [possible values: path]
   -h, --help                   Print help
@@ -149,11 +149,11 @@ cfind "*.rs" src/
 cfind -g "*.rs" src/
 ```
 
-## セマンティックカラー
+## カラーリング
 
 パス区切り文字で区切られた各セグメントに対して、一意の色を生成します。これにより、ファイルパスが見やすく色分けされます。
 
-SEMANTIC_COLOR.md 参照
+COLORING.md 参照
 
 - デフォルト: ライトテーマカラー
 - `--dark-theme`: ダークテーマカラー使用

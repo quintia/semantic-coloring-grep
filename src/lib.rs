@@ -41,10 +41,10 @@ impl Default for Config {
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-pub mod semantic_color {
+pub mod lexical_coloring {
     use super::*;
     
-    pub fn generate_semantic_color(segment: &str, is_dark: bool) -> Color {
+    pub fn generate_lexical_color(segment: &str, is_dark: bool) -> Color {
         let mut hash = 0i32;
         for ch in segment.chars() {
             hash = hash.wrapping_mul(31).wrapping_add(ch as i32);
@@ -101,7 +101,7 @@ pub mod semantic_color {
                 if segment == "." || segment == ".." {
                     colored_segments.push(segment.to_string());
                 } else {
-                    let color = generate_semantic_color(segment, config.dark_theme);
+                    let color = generate_lexical_color(segment, config.dark_theme);
                     colored_segments.push(color.paint(segment).to_string());
                 }
             }
@@ -251,45 +251,75 @@ pub mod path_utils {
             }
         };
         
-        semantic_color::colorize_path(&display_path, config)
+        lexical_coloring::colorize_path(&display_path, config)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::path::Path;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn make_temp_tree() -> PathBuf {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("cgr-test-{unique}"));
+
+        fs::create_dir_all(root.join("src/nested")).unwrap();
+        fs::write(root.join("src/lib.rs"), "pub fn lib() {}\n").unwrap();
+        fs::write(root.join("src/nested/mod.rs"), "pub fn nested() {}\n").unwrap();
+        fs::write(root.join("README.md"), "# test\n").unwrap();
+
+        root
+    }
     
     #[test]
-    fn test_semantic_color_consistency() {
-        let color1 = semantic_color::generate_semantic_color("test", false);
-        let color2 = semantic_color::generate_semantic_color("test", false);
+    fn test_lexical_color_consistency() {
+        let color1 = lexical_coloring::generate_lexical_color("test", false);
+        let color2 = lexical_coloring::generate_lexical_color("test", false);
         assert_eq!(format!("{:?}", color1), format!("{:?}", color2));
     }
     
     #[test]
-    fn test_pattern_classification() {
-        let base_dir = Path::new(".");
-        
-        assert!(matches!(
-            pattern_matcher::classify_pattern("*.rs", base_dir),
-            PatternType::FilePattern(_)
-        ));
-        
-        assert!(matches!(
-            pattern_matcher::classify_pattern("src/", base_dir),
-            PatternType::DirectoryPattern(_)
-        ));
-        
-        assert!(matches!(
-            pattern_matcher::classify_pattern("src/*.rs", base_dir),
-            PatternType::GlobPattern(_)
-        ));
-        
-        assert!(matches!(
-            pattern_matcher::classify_pattern(".", base_dir),
-            PatternType::DirectoryPattern(_)
-        ));
+    fn test_build_walk_iterator_collects_files_from_given_path() {
+        let root = make_temp_tree();
+        let config = Config::default();
+        let paths = vec![root.to_string_lossy().to_string()];
+
+        let collected: Vec<PathBuf> = pattern_matcher::build_walk_iterator(&paths, &config)
+            .unwrap()
+            .collect();
+
+        assert!(collected.iter().any(|path| path.ends_with("src/lib.rs")));
+        assert!(collected.iter().any(|path| path.ends_with("src/nested/mod.rs")));
+        assert!(collected.iter().any(|path| path.ends_with("README.md")));
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn test_build_walk_iterator_applies_glob_filters() {
+        let root = make_temp_tree();
+        let config = Config {
+            glob_patterns: vec!["**/*.rs".to_string()],
+            ..Config::default()
+        };
+        let paths = vec![root.to_string_lossy().to_string()];
+
+        let collected: Vec<PathBuf> = pattern_matcher::build_walk_iterator(&paths, &config)
+            .unwrap()
+            .collect();
+
+        assert!(collected.iter().all(|path| path.extension().is_some_and(|ext| ext == "rs")));
+        assert!(collected.iter().any(|path| path.ends_with("src/lib.rs")));
+        assert!(collected.iter().any(|path| path.ends_with("src/nested/mod.rs")));
+        assert!(!collected.iter().any(|path| path.ends_with("README.md")));
+
+        fs::remove_dir_all(root).unwrap();
     }
     
     #[test]
@@ -310,7 +340,7 @@ mod tests {
     fn test_dot_segments_are_not_colored() {
         let config = Config::default();
         let path = Path::new("./src/..");
-        let colored = semantic_color::colorize_path(path, &config);
+        let colored = lexical_coloring::colorize_path(path, &config);
 
         assert!(colored.starts_with("./"));
         assert!(colored.ends_with("/.."));
